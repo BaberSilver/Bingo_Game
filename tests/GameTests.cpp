@@ -2,6 +2,7 @@
 
 #include "TestHarness.hpp"
 #include "core/Game.hpp"
+#include "core/GameCodec.hpp"
 
 using namespace bingo;
 
@@ -70,4 +71,30 @@ TEST(computer_turn_only_when_it_is_player_two) {
     CHECK(game.isComputerTurn());
 
     CHECK(!orderedGame(Opponent::Human).isComputerTurn());
+}
+
+TEST(codec_round_trip_keeps_the_whole_match) {
+    Game game = Game::create(5, "Ann", "Bob", Opponent::Hard);
+    for (int n : {3, 17, 8}) CHECK(game.pick(n) == PickResult::Accepted);
+
+    const auto copy = codec::parse(codec::serialize(game));
+    CHECK(copy.has_value());
+    CHECK_EQ(copy->id(), game.id());
+    CHECK_EQ(copy->turn(), game.turn());
+    CHECK_EQ(copy->currentPlayer(), game.currentPlayer());
+    CHECK_EQ(copy->name(0), std::string("Ann"));
+    CHECK_EQ(copy->name(1), std::string("Bob"));
+    CHECK(copy->picked() == game.picked());
+    CHECK(copy->board(0).numbers() == game.board(0).numbers());
+    CHECK(copy->board(1).numbers() == game.board(1).numbers());
+    CHECK(copy->board(1).isMarked(0, 0) == game.board(1).isMarked(0, 0));
+    CHECK(copy->opponent() == Opponent::Hard);
+}
+
+TEST(codec_rejects_damaged_data) {
+    CHECK(!codec::parse("").has_value());
+    CHECK(!codec::parse("not a save file").has_value());
+
+    std::string text = codec::serialize(Game::create(3, "A", "B"));
+    CHECK(!codec::parse(text.substr(0, text.size() / 2)).has_value());   // cut short
 }

@@ -22,22 +22,28 @@ constexpr float kThinkSeconds = 0.9f;   // pause so the human can follow the com
 
 } // namespace
 
-PlayScreen::PlayScreen(AppContext& ctx, Game game)
-    : ctx_(ctx), game_(std::move(game)), cursorVisible_(ctx.settings.keyboardAllowed()) {
+PlayScreen::PlayScreen(AppContext& ctx, Game game, std::optional<OnlineLink> online)
+    : ctx_(ctx), game_(std::move(game)), online_(std::move(online)), cursorVisible_(ctx.settings.keyboardAllowed()) {
     const sf::Vector2f wide{300.f, 52.f};
     const float cx = theme::kWidth / 2.f;
 
     hud_.add(Button("Pause", {{theme::kWidth - 150.f, 22.f}, {110.f, 42.f}}, {120, 110, 170}), [this] { mode_ = Mode::Paused; });
     hud_.setKeyboardNavigation(false);
 
-    pause_.addColumn({{"Resume", [this] { mode_ = Mode::Playing; }},
-                      {"Save & Exit", [this] { saveAndExit(); }},
-                      {"Give Up (no winner)", [this] { giveUp(); }}},
-                     cx, 300.f, wide, 14.f, theme::kAccent);
-
-    end_.addColumn({{"Play Again", [this] { ctx_.screens.goTo<SetupScreen>(); }},
-                    {"Main Menu", [this] { ctx_.screens.goTo<MainMenuScreen>(); }}},
-                   cx, 360.f, wide, 14.f, theme::kAccent);
+    if (online_) {
+        pause_.addColumn({{"Resume", [this] { mode_ = Mode::Playing; }},
+                          {"Leave Game", [this] { leaveOnlineGame(); }}},
+                         cx, 320.f, wide, 14.f, theme::kAccent);
+        end_.addColumn({{"Main Menu", [this] { leaveOnlineGame(); }}}, cx, 380.f, wide, 14.f, theme::kAccent);
+    } else {
+        pause_.addColumn({{"Resume", [this] { mode_ = Mode::Playing; }},
+                          {"Save & Exit", [this] { saveAndExit(); }},
+                          {"Give Up (no winner)", [this] { giveUp(); }}},
+                         cx, 300.f, wide, 14.f, theme::kAccent);
+        end_.addColumn({{"Play Again", [this] { ctx_.screens.goTo<SetupScreen>(); }},
+                        {"Main Menu", [this] { ctx_.screens.goTo<MainMenuScreen>(); }}},
+                       cx, 360.f, wide, 14.f, theme::kAccent);
+    }
 
     if (game_.opponent() != Opponent::Human) computer_.emplace(game_.opponent());
     if (game_.isOver()) mode_ = Mode::Finished;
@@ -89,8 +95,8 @@ void PlayScreen::handleEvent(const sf::Event& event) {
 
 void PlayScreen::handlePlayingEvent(const sf::Event& event) {
     if (hud_.handleEvent(event, ctx_)) return;   // pause button clicked
-    if (game_.isComputerTurn()) {
-        // Only Esc works while the computer is thinking.
+    if (inputBlocked()) {
+        // Only Esc works while waiting for the computer or the other player.
         const auto* key = event.getIf<sf::Event::KeyPressed>();
         if (key && key->code == sf::Keyboard::Key::Escape && ctx_.settings.keyboardAllowed()) mode_ = Mode::Paused;
         return;
@@ -153,7 +159,7 @@ void PlayScreen::tryPick(Cell cell) {
     applyPick(board.numberAt(cell.first, cell.second));
 }
 
-void PlayScreen::applyPick(int number) {
+void PlayScreen::applyPick(int number, bool fromRemote) {
     if (game_.pick(number) != PickResult::Accepted) {
         ctx_.audio.play(Sfx::Error);
         return;
@@ -161,8 +167,32 @@ void PlayScreen::applyPick(int number) {
     ctx_.audio.play(Sfx::Pick);
     sincePick_ = 0.f;
 
+    if (online_ && !fromRemote) {
+        net::Message pick;
+        pick.type = net::Message::Type::Pick;
+        pick.number = number;
+        online_->session->send(pick);
+    }
     if (game_.isOver()) finishMatch();
-    else savefile::store(game_);
+    else if (!online_) savefile::store(game_);
+}
+
+void PlayScreen::pollOnline() {
+    net::Session& session = *online_->session;
+    session.update();
+
+    for (const net::Message& message : session.takeMessages()) {
+        if (message.type == net::Message::Type::Pick && isRemoteTurn()) applyPick(message.number, true);
+        else if (message.type == net::Message::Type::Leave && !game_.isOver()) opponentLeft_ = true;
+    }
+    const bool dropped = session.phase() == net::Phase::Closed || session.phase() == net::Phase::Failed;
+    if (dropped && !game_.isOver()) opponentLeft_ = true;
+    if (opponentLeft_ && mode_ != Mode::Finished) mode_ = Mode::Finished;
+}
+
+void PlayScreen::leaveOnlineGame() {
+    online_->session->close();
+    ctx_.screens.goTo<MainMenuScreen>();
 }
 
 void PlayScreen::playComputerTurn() {
@@ -205,6 +235,7 @@ void PlayScreen::update(float dt) {
     sincePick_ += dt;
     toastTimer_ = std::max(0.f, toastTimer_ - dt);
     confetti_.update(dt);
+    if (online_) pollOnline();
 
     if (mode_ == Mode::Playing && computer_ && game_.isComputerTurn()) {
         thinkTimer_ += dt;
@@ -220,7 +251,8 @@ void PlayScreen::drawHeader(sf::RenderTarget& target) const {
     const std::string title = game_.isOver()
         ? draw::fitText(ctx_.font, game_.name(*game_.winner()), 34, 620.f, true) + " wins!"
         : draw::fitText(ctx_.font, game_.name(player), 34, 620.f, true) +
-              (game_.isComputerTurn() ? " is thinking" + dots : "'s turn");
+              (game_.isComputerTurn() || isRemoteTurn() ? " is thinking" + dots
+               : online_ ? " (you): your turn" : "'s turn");
     const sf::Color color = playerColor(game_.isOver() ? *game_.winner() : player);
 
     draw::textCentered(target, ctx_.font, title, 34, color, {theme::kWidth / 2.f, 40.f}, true);
@@ -240,7 +272,7 @@ void PlayScreen::drawCell(sf::RenderTarget& target, int player, Cell cell) const
     const int number = board.numberAt(cell.first, cell.second);
     const bool marked = board.isMarked(cell.first, cell.second);
     const bool active = player == game_.currentPlayer() && mode_ == Mode::Playing;
-    const bool selected = active && !game_.isComputerTurn() && cursorVisible_ && cursor_ == cell && !marked;
+    const bool selected = active && !inputBlocked() && cursorVisible_ && cursor_ == cell && !marked;
     const unsigned fontSize = static_cast<unsigned>(size * 0.38f);
 
     if (!marked) {
@@ -295,7 +327,8 @@ void PlayScreen::drawBoard(sf::RenderTarget& target, int player) const {
 
     // Name plate above the board.
     const std::string lines = std::to_string(game_.board(player).completedLines()) + "/" + std::to_string(game_.boardSize()) + " lines";
-    draw::textLeft(target, ctx_.font, draw::fitText(ctx_.font, game_.name(player), 24, 290.f, true), 24, color,
+    const std::string plateName = game_.name(player) + (online_ && online_->seat == player ? " (you)" : "");
+    draw::textLeft(target, ctx_.font, draw::fitText(ctx_.font, plateName, 24, 290.f, true), 24, color,
                    origin + sf::Vector2f(8.f, -22.f), true);
     draw::textRight(target, ctx_.font, lines, 18, theme::kTextDim, origin + sf::Vector2f(kBoardOuter - 8.f, -20.f));
 }
@@ -381,7 +414,11 @@ void PlayScreen::draw(sf::RenderTarget& target) {
     if (mode_ == Mode::Paused) {
         drawOverlay(target, "Paused", "Game #" + std::to_string(game_.id()) + " is saved after every pick", theme::kAccent, pause_);
     }
-    if (mode_ == Mode::Finished) {
+    if (mode_ == Mode::Finished && opponentLeft_) {
+        const int other = online_->seat == 0 ? 1 : 0;
+        drawOverlay(target, "Opponent left", draw::fitText(ctx_.font, game_.name(other), 20, 440.f) + " disconnected, so the match ended",
+                    theme::kDanger, end_);
+    } else if (mode_ == Mode::Finished) {
         const int winner = *game_.winner();
         drawOverlay(target, draw::fitText(ctx_.font, game_.name(winner), 42, 440.f, true) + " wins!",
                     "after " + std::to_string(game_.picked().size()) + " picks", playerColor(winner), end_);

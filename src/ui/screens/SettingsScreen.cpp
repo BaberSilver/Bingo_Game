@@ -5,11 +5,12 @@
 #include "../Draw.hpp"
 #include "../Theme.hpp"
 #include "MainMenuScreen.hpp"
+#include "MusicLibraryScreen.hpp"
 
 namespace bingo {
 namespace {
 constexpr float kPanelLeft = 240.f, kPanelWidth = 800.f;
-constexpr float kFirstRow = 150.f, kRowStep = 62.f, kRowHeight = 52.f;
+constexpr float kFirstRow = 145.f, kRowStep = 56.f, kRowHeight = 48.f;
 constexpr float kControlLeft = 590.f, kArrowSize = 38.f, kBarWidth = 200.f;
 constexpr int   kSliderStep = 5;
 
@@ -27,7 +28,7 @@ int cycle(int value, int direction, int count) { return (value + direction + cou
 
 SettingsScreen::SettingsScreen(AppContext& ctx)
     : ctx_(ctx),
-      back_("Back", {{theme::kWidth / 2.f - 120.f, 610.f}, {240.f, 50.f}}, theme::kAccent) {
+      back_("Back", {{theme::kWidth / 2.f - 120.f, 624.f}, {240.f, 48.f}}, theme::kAccent) {
     buildRows();
     back_.setFocused(false);
 }
@@ -37,20 +38,22 @@ void SettingsScreen::buildRows() {
 
     auto slider = [&](std::string label, int& value) {
         const auto set = [&value](int v) { value = std::clamp(v, 0, 100); };
-        return Row{std::move(label), true, [&value] { return std::to_string(value) + "%"; },
+        return Row{std::move(label), true, false, [&value] { return std::to_string(value) + "%"; },
                    [&value] { return value; }, set,
                    [&value, set](int dir) { set(value + dir * kSliderStep); }};
     };
 
-    rows_.push_back({"Controls", false, [&s] { return std::string(inputModeName(s.inputMode)); }, nullptr, nullptr,
+    rows_.push_back({"Controls", false, false, [&s] { return std::string(inputModeName(s.inputMode)); }, nullptr, nullptr,
                      [&s](int dir) { s.inputMode = static_cast<InputMode>(cycle(static_cast<int>(s.inputMode), dir, 3)); }});
     rows_.push_back(slider("Master volume", s.masterVolume));
     rows_.push_back(slider("Music volume", s.musicVolume));
     rows_.push_back(slider("Effects volume", s.sfxVolume));
-    rows_.push_back({"Music", false, [&s] { return std::string(s.musicEnabled ? "On" : "Off"); }, nullptr, nullptr,
+    rows_.push_back({"Music", false, false, [&s] { return std::string(s.musicEnabled ? "On" : "Off"); }, nullptr, nullptr,
                      [&s](int) { s.musicEnabled = !s.musicEnabled; }});
-    rows_.push_back({"Music track", false, [this, &s] { return ctx_.audio.trackName(s.musicTrack); }, nullptr, nullptr,
+    rows_.push_back({"Music track", false, false, [this, &s] { return ctx_.audio.trackName(s.musicTrack); }, nullptr, nullptr,
                      [this, &s](int dir) { s.musicTrack = cycle(s.musicTrack, dir, ctx_.audio.trackCount()); }});
+    rows_.push_back({"Your own music", false, true, [] { return std::string("Add or remove songs"); }, nullptr, nullptr,
+                     [this](int) { ctx_.screens.goTo<MusicLibraryScreen>(); }});
 }
 
 // ----------------------------------------------------------------- layout
@@ -117,6 +120,7 @@ bool SettingsScreen::handleMouse(const sf::Event& event) {
             return true;
         }
         for (size_t i = 0; i < rows_.size(); ++i) {
+            if (rows_[i].isAction && rowBounds(i).contains(p)) { select(i); changeRow(i, +1); return true; }
             if (leftArrow(i).contains(p))  { select(i); changeRow(i, -1); return true; }
             if (rightArrow(i).contains(p)) { select(i); changeRow(i, +1); return true; }
             if (rows_[i].isSlider && bar(i).contains(p)) {
@@ -169,7 +173,7 @@ void SettingsScreen::handleEvent(const sf::Event& event) {
 
 void SettingsScreen::draw(sf::RenderTarget& target) {
     drawTitle(target, ctx_.font, "Settings");
-    drawPanel(target, {{kPanelLeft, 125.f}, {kPanelWidth, 440.f}});
+    drawPanel(target, {{kPanelLeft, 125.f}, {kPanelWidth, 460.f}});
 
     for (size_t i = 0; i < rows_.size(); ++i) {
         const Row& row = rows_[i];
@@ -180,6 +184,13 @@ void SettingsScreen::draw(sf::RenderTarget& target) {
                                       selected ? theme::kAccent : sf::Color::Transparent, selected ? 2.f : 0.f));
         draw::textLeft(target, ctx_.font, row.label, 22, theme::kText, bounds.position + sf::Vector2f(20.f, kRowHeight / 2.f - 2.f), true);
 
+        if (row.isAction) {
+            const sf::FloatRect left = leftArrow(i), right = rightArrow(i);
+            const sf::Vector2f size{right.position.x + right.size.x - left.position.x, left.size.y};
+            target.draw(draw::roundedRect(left.position, size, 9.f, theme::kAccent));
+            draw::textCentered(target, ctx_.font, row.valueText(), 18, theme::kCellText, left.position + size / 2.f - sf::Vector2f(0.f, 2.f), true);
+            continue;
+        }
         for (const auto& [arrow, label] : {std::pair{leftArrow(i), "<"}, std::pair{rightArrow(i), ">"}}) {
             target.draw(draw::roundedRect(arrow.position, arrow.size, 9.f, theme::kAccent));
             draw::textCentered(target, ctx_.font, label, 22, theme::kCellText, arrow.position + arrow.size / 2.f - sf::Vector2f(0.f, 2.f), true);
@@ -205,7 +216,7 @@ void SettingsScreen::draw(sf::RenderTarget& target) {
     const char* hint = mode == InputMode::KeyboardOnly ? "Keyboard only: use arrows, Enter and Esc. The mouse is ignored in menus and matches."
                      : mode == InputMode::MouseOnly    ? "Mouse only: click everything. Typing is still allowed for player names."
                                                        : "Use the mouse or the keyboard, whichever you prefer.";
-    draw::textCentered(target, ctx_.font, hint, 15, theme::kTextDim, {theme::kWidth / 2.f, 585.f});
+    draw::textCentered(target, ctx_.font, hint, 15, theme::kTextDim, {theme::kWidth / 2.f, 598.f});
     back_.draw(target, ctx_.font, time_);
 }
 

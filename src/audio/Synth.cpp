@@ -61,6 +61,18 @@ std::vector<float> tone(float frequency, float seconds, Wave wave, float gain) {
     return out;
 }
 
+void fitLoop(std::vector<float>& samples, float seconds) {
+    samples.resize(static_cast<size_t>(seconds * kSampleRate), 0.f);
+}
+
+void normalize(std::vector<float>& samples, float peak) {
+    float loudest = 0.f;
+    for (float v : samples) loudest = std::max(loudest, std::fabs(v));
+    if (loudest <= 0.f) return;
+    const float scale = peak / loudest;
+    for (float& v : samples) v *= scale;
+}
+
 std::vector<std::int16_t> toPcm(const std::vector<float>& samples) {
     std::vector<std::int16_t> pcm(samples.size());
     for (size_t i = 0; i < samples.size(); ++i) {

@@ -12,21 +12,13 @@ namespace bingo {
 namespace {
 
 constexpr float kPanelLeft = 330.f, kPanelWidth = 620.f;
-constexpr float kFieldHeight = 50.f, kArrowSize = 40.f;
+constexpr float kFieldHeight = 50.f;
 const float kFieldLeft = kPanelLeft + 40.f, kFieldWidth = kPanelWidth - 80.f;
 
 const sf::FloatRect kNameRow1{{kFieldLeft, 190.f}, {kFieldWidth, kFieldHeight}};
 const sf::FloatRect kNameRow2{{kFieldLeft, 270.f}, {kFieldWidth, kFieldHeight}};
 const sf::FloatRect kOpponentRow{{kFieldLeft, 345.f}, {kFieldWidth, kFieldHeight}};
 const sf::FloatRect kSizeRow{{kFieldLeft, 405.f}, {kFieldWidth, kFieldHeight}};
-
-sf::FloatRect minusArrow(sf::FloatRect row) {
-    return {{row.position.x + row.size.x - 300.f, row.position.y + (row.size.y - kArrowSize) / 2.f}, {kArrowSize, kArrowSize}};
-}
-
-sf::FloatRect plusArrow(sf::FloatRect row) {
-    return {{row.position.x + row.size.x - 50.f, row.position.y + (row.size.y - kArrowSize) / 2.f}, {kArrowSize, kArrowSize}};
-}
 
 const char* opponentName(Opponent opponent) {
     switch (opponent) {
@@ -108,10 +100,10 @@ bool SetupScreen::handleMouse(const sf::Event& event) {
 
         if (name1_.contains(p))                          focus(Name1);
         else if (name2_.contains(p))                     focus(Name2);
-        else if (minusArrow(kOpponentRow).contains(p)) { focus(OpponentRow); changeOpponent(-1); }
-        else if (plusArrow(kOpponentRow).contains(p))  { focus(OpponentRow); changeOpponent(+1); }
-        else if (minusArrow(kSizeRow).contains(p))     { focus(SizeRow); changeSize(-1); }
-        else if (plusArrow(kSizeRow).contains(p))      { focus(SizeRow); changeSize(+1); }
+        else if (selectorMinus(kOpponentRow).contains(p)) { focus(OpponentRow); changeOpponent(-1); }
+        else if (selectorPlus(kOpponentRow).contains(p))  { focus(OpponentRow); changeOpponent(+1); }
+        else if (selectorMinus(kSizeRow).contains(p))     { focus(SizeRow); changeSize(-1); }
+        else if (selectorPlus(kSizeRow).contains(p))      { focus(SizeRow); changeSize(+1); }
         else if (start_.contains(p))                   { focus(Start); activate(Start); }
         else if (back_.contains(p))                    { focus(Back); activate(Back); }
         else return false;
@@ -155,23 +147,6 @@ void SetupScreen::handleEvent(const sf::Event& event) {
     if (ctx_.settings.keyboardAllowed()) handleKeyboard(event);
 }
 
-void SetupScreen::drawSelector(sf::RenderTarget& target, sf::FloatRect row, const std::string& label,
-                               const std::string& value, bool focused) const {
-    target.draw(draw::roundedRect(row.position, row.size, 12.f, sf::Color(255, 255, 255, focused ? 40 : 22),
-                                  focused ? theme::kAccent : theme::kPanelBorder, focused ? 3.f : 2.f));
-    draw::textLeft(target, ctx_.font, label, 20, theme::kText, row.position + sf::Vector2f(18.f, row.size.y / 2.f - 2.f), true);
-
-    for (const auto& [bounds, symbol] : {std::pair{minusArrow(row), "-"}, std::pair{plusArrow(row), "+"}}) {
-        target.draw(draw::roundedRect(bounds.position, bounds.size, 10.f, theme::kAccent));
-        draw::textCentered(target, ctx_.font, symbol, 28, theme::kCellText, bounds.position + bounds.size / 2.f - sf::Vector2f(0.f, 3.f), true);
-    }
-    const sf::FloatRect minus = minusArrow(row), plus = plusArrow(row);
-    const float middle = (minus.position.x + minus.size.x + plus.position.x) / 2.f;
-    const float room = plus.position.x - (minus.position.x + minus.size.x) - 12.f;
-    draw::textCentered(target, ctx_.font, draw::fitText(ctx_.font, value, 19, room, true), 19, theme::kText,
-                       {middle, row.position.y + row.size.y / 2.f - 2.f}, true);
-}
-
 void SetupScreen::draw(sf::RenderTarget& target) {
     drawTitle(target, ctx_.font, "New Game");
     drawPanel(target, {{kPanelLeft, 140.f}, {kPanelWidth, 450.f}});
@@ -182,8 +157,8 @@ void SetupScreen::draw(sf::RenderTarget& target) {
     name1_.draw(target, ctx_.font, time_);
     name2_.draw(target, ctx_.font, time_);
 
-    drawSelector(target, kOpponentRow, "Play against", opponentName(opponent_), focus_ == OpponentRow);
-    drawSelector(target, kSizeRow, "Board size", std::to_string(boardSize_) + " x " + std::to_string(boardSize_), focus_ == SizeRow);
+    drawSelectorRow(target, ctx_.font, kOpponentRow, "Play against", opponentName(opponent_), focus_ == OpponentRow);
+    drawSelectorRow(target, ctx_.font, kSizeRow, "Board size", std::to_string(boardSize_) + " x " + std::to_string(boardSize_), focus_ == SizeRow);
 
     draw::textCentered(target, ctx_.font,
                        "Numbers 1 to " + std::to_string(boardSize_ * boardSize_) + "  |  complete " + std::to_string(boardSize_) + " lines to win",

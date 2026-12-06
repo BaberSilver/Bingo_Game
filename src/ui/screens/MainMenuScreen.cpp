@@ -8,6 +8,7 @@
 #include "HighScoreScreen.hpp"
 #include "HistoryScreen.hpp"
 #include "HowToPlayScreen.hpp"
+#include "OnlineMenuScreen.hpp"
 #include "PlayScreen.hpp"
 #include "SettingsScreen.hpp"
 #include "SetupScreen.hpp"
@@ -22,12 +23,13 @@ MainMenuScreen::MainMenuScreen(AppContext& ctx) : ctx_(ctx) {
          {"Continue Game", [this] {
               if (auto game = savefile::load()) ctx_.screens.goTo<PlayScreen>(*game);
           }},
+         {"Play Online", [this] { ctx_.screens.goTo<OnlineMenuScreen>(); }},
          {"Game History", [this] { ctx_.screens.goTo<HistoryScreen>(); }},
          {"High Scores", [this] { ctx_.screens.goTo<HighScoreScreen>(); }},
          {"How to Play", [this] { ctx_.screens.goTo<HowToPlayScreen>(); }},
          {"Settings", [this] { ctx_.screens.goTo<SettingsScreen>(); }},
          {"Exit", [this] { ctx_.screens.quit(); }}},
-        theme::kWidth / 2.f, 238.f, {340.f, 50.f}, 10.f, theme::kAccent);
+        theme::kWidth / 2.f, 218.f, {340.f, 46.f}, 8.f, theme::kAccent);
 
     buttons_.button(1).setEnabled(saved.has_value());
 }

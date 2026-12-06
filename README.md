@@ -23,10 +23,25 @@ Keyboard: arrows / WASD to move, Enter or Space to select, Esc to go back or pau
 
 - Two players on one computer.
 - Against the computer (Easy, Normal or Hard) from the New Game screen.
+- Online: two machines on the same network (or over the internet), see below.
 
-## Adding your own music and sounds
+## Play online
 
-The game makes its own sounds, so no files are needed. To use real ones, copy them into the `assets` folder and build again (the build copies `assets` next to the game):
+1. One player: **Play Online > Host a game**. The screen shows an address like `192.168.1.5` and port 53000. Choose the board size there.
+2. Other player: **Play Online > Join a game**, type (or Ctrl+V paste) that address, press Connect. Use `address:port` if the host changed the port.
+3. The match starts as soon as the join succeeds. Each player clicks only on their own turn.
+
+Same Wi-Fi / LAN works straight away. Over the internet the host must forward TCP port 53000 on their router (or both players join a VPN such as Tailscale / ZeroTier and use the VPN address). The first connection may trigger a firewall prompt: allow it. Only a number is sent per turn; there is no account or server.
+
+## Music
+
+Three tracks are built in (made by the game itself, no files needed): Calm Garden, Lucky Rush and Midnight. Change them in **Settings > Music track**.
+
+**Add your own songs inside the game:** Settings > Your own music. Paste the full path of a `.ogg`, `.wav`, `.flac` or `.mp3` file and press Add. The game checks the file, copies it to its own music folder and plays it. The same screen lists your songs (Play / Remove) and has an "Open music folder" button; you can also drop files into that folder yourself. Removing a song deletes only the game's copy.
+
+## Shipping music and sounds with the game
+
+Developers can also copy files into the `assets` folder and build again (the build copies `assets` next to the game):
 
 - `assets/music/` - any `.ogg`, `.wav`, `.flac` or `.mp3` file becomes an extra background track (Settings > Music track). The file name is shown as the track name. `.ogg` is recommended: small and it loops cleanly.
 - `assets/sounds/` - `click`, `pick`, `error` and `win` (with `.ogg`, `.wav`, `.flac` or `.mp3`) replace the generated effects. Keep them short.
@@ -50,8 +65,9 @@ Start it from a terminal (`./build/bin/main`) and read the message. It reports a
 ## Layout
 
 - `src/core` game rules and computer player (no I/O, unit tested)
+- `src/net` TCP connection and messages for online play
 - `src/storage` settings, saved game, history, high scores
-- `src/audio` generated sounds and music
+- `src/audio` sound effects, built-in tracks, your music library
 - `src/ui` window, widgets and screens
 - `assets` font, optional `music/` and `sounds/`
 - `tests` unit tests

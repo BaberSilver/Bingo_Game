@@ -1,30 +1,20 @@
 #include "AudioManager.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <iostream>
-#include <vector>
 
 #include "../storage/Paths.hpp"
+#include "MusicLibrary.hpp"
 #include "Synth.hpp"
 
 namespace bingo {
 namespace {
 
-using synth::Note;
 using synth::Wave;
 
-constexpr std::array<const char*, 3> kGeneratedNames = {"Calm Garden", "Lucky Rush", "Midnight"};
-constexpr std::array<const char*, 4> kAudioExtensions = {".ogg", ".wav", ".flac", ".mp3"};
-constexpr const char* kSfxNames[] = {"click", "pick", "error", "win"};
-
-bool isAudioFile(const std::filesystem::path& path) {
-    std::string extension = path.extension().string();
-    std::transform(extension.begin(), extension.end(), extension.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return std::find(kAudioExtensions.begin(), kAudioExtensions.end(), extension) != kAudioExtensions.end();
-}
+constexpr std::array<const char*, 4> kEffectNames = {"click", "pick", "error", "win"};
+constexpr std::array<const char*, 4> kEffectExtensions = {".ogg", ".wav", ".flac", ".mp3"};
 
 void load(sf::SoundBuffer& buffer, const std::vector<float>& samples) {
     const auto pcm = synth::toPcm(samples);
@@ -43,46 +33,6 @@ std::vector<float> chord(const std::vector<int>& midis, float seconds, Wave wave
     return out;
 }
 
-// Repeats a bar pattern `times` times.
-std::vector<Note> repeat(const std::vector<Note>& bar, int times) {
-    std::vector<Note> out;
-    for (int i = 0; i < times; ++i) out.insert(out.end(), bar.begin(), bar.end());
-    return out;
-}
-
-// Calm Garden: slow pentatonic arpeggio over a low pedal.
-std::vector<float> calmTrack() {
-    std::vector<float> out;
-    const std::vector<Note> melody = {{64, 1}, {67, 1}, {72, 1}, {67, 1}, {62, 1}, {65, 1}, {69, 1}, {65, 1},
-                                      {60, 1}, {64, 1}, {67, 1}, {64, 1}, {62, 1}, {67, 1}, {71, 1}, {67, 1}};
-    const std::vector<Note> bass   = {{48, 4}, {53, 4}, {48, 4}, {55, 4}};
-    synth::addVoice(out, melody, 84, Wave::Soft, 0.22f);
-    synth::addVoice(out, bass, 84, Wave::Sine, 0.25f);
-    return out;
-}
-
-// Lucky Rush: quick, bright square-wave hook.
-std::vector<float> rushTrack() {
-    std::vector<float> out;
-    const std::vector<Note> hook = {{72, .5f}, {76, .5f}, {79, .5f}, {76, .5f}, {74, .5f}, {77, .5f}, {81, .5f}, {77, .5f},
-                                    {72, .5f}, {79, .5f}, {84, .5f}, {79, .5f}, {79, .5f}, {76, .5f}, {74, .5f}, {71, .5f}};
-    const std::vector<Note> bass = repeat({{48, 1}, {-1, 1}, {55, 1}, {-1, 1}}, 4);
-    synth::addVoice(out, repeat(hook, 2), 132, Wave::Square, 0.09f);
-    synth::addVoice(out, bass, 132, Wave::Soft, 0.22f);
-    return out;
-}
-
-// Midnight: sparse minor melody, long notes.
-std::vector<float> midnightTrack() {
-    std::vector<float> out;
-    const std::vector<Note> melody = {{69, 2}, {72, 1}, {71, 1}, {67, 2}, {64, 2}, {65, 2}, {69, 1}, {67, 1},
-                                      {64, 4}, {62, 2}, {64, 2}, {60, 2}, {57, 2}, {64, 4}};
-    const std::vector<Note> pad = {{45, 4}, {41, 4}, {48, 4}, {43, 4}};
-    synth::addVoice(out, melody, 70, Wave::Soft, 0.2f);
-    synth::addVoice(out, pad, 70, Wave::Sine, 0.28f);
-    return out;
-}
-
 } // namespace
 
 AudioManager::AudioManager() {
@@ -94,13 +44,11 @@ AudioManager::AudioManager() {
         return;
     }
     buildEffects();
-    buildTracks();
+    buildBuiltInMusic();
+    collectTracks();
 }
 
-std::string AudioManager::trackName(int track) const {
-    if (tracks_.empty()) return "";
-    return tracks_[static_cast<size_t>(track) % tracks_.size()].name;
-}
+// ------------------------------------------------------------------ effects
 
 void AudioManager::buildEffects() {
     using synth::tone;
@@ -115,8 +63,8 @@ void AudioManager::buildEffects() {
     // A file such as assets/sounds/click.wav replaces the generated effect.
     if (const auto folder = paths::findAssetFolder("sounds"); !folder.empty()) {
         for (size_t i = 0; i < effectBuffers_.size(); ++i) {
-            for (const char* extension : kAudioExtensions) {
-                const auto file = folder / (std::string(kSfxNames[i]) + extension);
+            for (const char* extension : kEffectExtensions) {
+                const auto file = folder / (std::string(kEffectNames[i]) + extension);
                 std::error_code ec;
                 if (std::filesystem::exists(file, ec) && effectBuffers_[i].loadFromFile(file)) break;
             }
@@ -125,38 +73,62 @@ void AudioManager::buildEffects() {
     for (size_t i = 0; i < effects_.size(); ++i) effects_[i].emplace(effectBuffers_[i]);
 }
 
-void AudioManager::buildTracks() {
-    load(trackBuffers_[0], calmTrack());
-    load(trackBuffers_[1], rushTrack());
-    load(trackBuffers_[2], midnightTrack());
-    generatedMusic_.emplace(trackBuffers_[0]);
-
-    for (int i = 0; i < kGeneratedTracks; ++i) tracks_.push_back({kGeneratedNames[static_cast<size_t>(i)], i, {}});
-    findMusicFiles();
+void AudioManager::play(Sfx sfx) {
+    if (!available_) return;
+    effects_[static_cast<size_t>(sfx)]->play();
 }
 
-void AudioManager::findMusicFiles() {
-    const auto folder = paths::findAssetFolder("music");
-    if (folder.empty()) return;
+// -------------------------------------------------------------------- music
+
+void AudioManager::buildBuiltInMusic() {
+    for (int i = 0; i < tracks::kBuiltInCount; ++i) load(builtInBuffers_[static_cast<size_t>(i)], tracks::render(i));
+    builtInMusic_.emplace(builtInBuffers_[0]);
+}
+
+// Built-in tracks first, then files shipped in assets/music, then the player's own.
+void AudioManager::collectTracks() {
+    tracks_.clear();
+    for (int i = 0; i < tracks::kBuiltInCount; ++i) tracks_.push_back({tracks::name(i), i, {}});
 
     std::vector<std::filesystem::path> files;
-    std::error_code ec;
-    for (const auto& entry : std::filesystem::directory_iterator(folder, ec)) {
-        if (entry.is_regular_file() && isAudioFile(entry.path())) files.push_back(entry.path());
-    }
-    std::sort(files.begin(), files.end());
+    if (const auto shipped = paths::findAssetFolder("music"); !shipped.empty()) files = music::filesIn(shipped);
+    const auto own = music::filesIn(music::userFolder());
+    files.insert(files.end(), own.begin(), own.end());
+
     for (const auto& file : files) tracks_.push_back({file.stem().string(), -1, file});
 }
 
+void AudioManager::reloadTracks() {
+    if (!available_) return;
+    stopMusic();
+    collectTracks();
+}
+
+std::string AudioManager::trackName(int track) const {
+    if (tracks_.empty()) return "";
+    return tracks_[static_cast<size_t>(track) % tracks_.size()].name;
+}
+
+int AudioManager::trackIndexOf(const std::filesystem::path& file) const {
+    for (size_t i = 0; i < tracks_.size(); ++i) {
+        if (!tracks_[i].file.empty() && tracks_[i].file == file) return static_cast<int>(i);
+    }
+    return -1;
+}
+
 void AudioManager::stopMusic() {
-    generatedMusic_->stop();
-    if (fileMusic_) fileMusic_->stop();
+    if (!available_) return;
+    builtInMusic_->stop();
+    if (fileMusic_) {
+        fileMusic_->stop();
+        fileMusic_.reset();   // release the file so it can be deleted
+    }
     playingTrack_ = -1;
 }
 
 void AudioManager::setMusicVolume(float volume) {
     musicVolume_ = volume;
-    generatedMusic_->setVolume(volume);
+    builtInMusic_->setVolume(volume);
     if (fileMusic_) fileMusic_->setVolume(volume);
 }
 
@@ -164,14 +136,14 @@ void AudioManager::startMusic(int track) {
     stopMusic();
     const Track& chosen = tracks_[static_cast<size_t>(track)];
 
-    if (chosen.generatedIndex >= 0) {
-        generatedMusic_->setBuffer(trackBuffers_[static_cast<size_t>(chosen.generatedIndex)]);
-        generatedMusic_->setLooping(true);
-        generatedMusic_->setVolume(musicVolume_);
-        generatedMusic_->play();
+    if (chosen.builtIn >= 0) {
+        builtInMusic_->setBuffer(builtInBuffers_[static_cast<size_t>(chosen.builtIn)]);
+        builtInMusic_->setLooping(true);
+        builtInMusic_->setVolume(musicVolume_);
+        builtInMusic_->play();
     } else {
         fileMusic_.emplace();
-        if (!fileMusic_->openFromFile(chosen.file)) {   // unreadable file: leave music off
+        if (!fileMusic_->openFromFile(chosen.file)) {   // unreadable file: stay silent rather than crash
             fileMusic_.reset();
             return;
         }
@@ -196,13 +168,8 @@ void AudioManager::apply(const Settings& settings) {
         return;
     }
     const bool stillPlaying = (fileMusic_ && fileMusic_->getStatus() == sf::SoundSource::Status::Playing) ||
-                              generatedMusic_->getStatus() == sf::SoundSource::Status::Playing;
+                              builtInMusic_->getStatus() == sf::SoundSource::Status::Playing;
     if (playingTrack_ != settings_.musicTrack || !stillPlaying) startMusic(settings_.musicTrack);
-}
-
-void AudioManager::play(Sfx sfx) {
-    if (!available_) return;
-    effects_[static_cast<size_t>(sfx)]->play();
 }
 
 } // namespace bingo

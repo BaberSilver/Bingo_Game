@@ -128,8 +128,19 @@ void ButtonGroup::draw(sf::RenderTarget& target, const sf::Font& font, float tim
 TextInput::TextInput(std::string placeholder, sf::FloatRect bounds, sf::Color accent, size_t maxLength)
     : placeholder_(std::move(placeholder)), bounds_(bounds), accent_(accent), maxLength_(maxLength) {}
 
+void TextInput::setText(std::string text) {
+    text_.clear();
+    for (char c : text) {
+        if (c >= 32 && c < 127 && text_.size() < maxLength_) text_.push_back(c);
+    }
+}
+
 void TextInput::handleEvent(const sf::Event& event) {
     if (!focused_) return;
+    if (const auto* key = event.getIf<sf::Event::KeyPressed>()) {
+        if (key->control && key->code == sf::Keyboard::Key::V) setText(text_ + sf::Clipboard::getString().toAnsiString());
+        return;
+    }
     if (const auto* typed = event.getIf<sf::Event::TextEntered>()) {
         const char32_t c = typed->unicode;
         if (c == 8) {                                   // backspace
@@ -161,6 +172,37 @@ void TextInput::draw(sf::RenderTarget& target, const sf::Font& font, float time)
         caret.setFillColor(accent_);
         target.draw(caret);
     }
+}
+
+// --------------------------------------------------------------- selectors
+
+namespace {
+constexpr float kArrowSize = 40.f;
+}
+
+sf::FloatRect selectorMinus(sf::FloatRect row) {
+    return {{row.position.x + row.size.x - 300.f, row.position.y + (row.size.y - kArrowSize) / 2.f}, {kArrowSize, kArrowSize}};
+}
+
+sf::FloatRect selectorPlus(sf::FloatRect row) {
+    return {{row.position.x + row.size.x - 50.f, row.position.y + (row.size.y - kArrowSize) / 2.f}, {kArrowSize, kArrowSize}};
+}
+
+void drawSelectorRow(sf::RenderTarget& target, const sf::Font& font, sf::FloatRect row,
+                     const std::string& label, const std::string& value, bool focused) {
+    target.draw(draw::roundedRect(row.position, row.size, 12.f, sf::Color(255, 255, 255, focused ? 40 : 22),
+                                  focused ? theme::kAccent : theme::kPanelBorder, focused ? 3.f : 2.f));
+    draw::textLeft(target, font, label, 20, theme::kText, row.position + sf::Vector2f(18.f, row.size.y / 2.f - 2.f), true);
+
+    const sf::FloatRect minus = selectorMinus(row), plus = selectorPlus(row);
+    for (const auto& [bounds, symbol] : {std::pair{minus, "-"}, std::pair{plus, "+"}}) {
+        target.draw(draw::roundedRect(bounds.position, bounds.size, 10.f, theme::kAccent));
+        draw::textCentered(target, font, symbol, 28, theme::kCellText, bounds.position + bounds.size / 2.f - sf::Vector2f(0.f, 3.f), true);
+    }
+    const float middle = (minus.position.x + minus.size.x + plus.position.x) / 2.f;
+    const float room = plus.position.x - (minus.position.x + minus.size.x) - 12.f;
+    draw::textCentered(target, font, draw::fitText(font, value, 19, room, true), 19, theme::kText,
+                       {middle, row.position.y + row.size.y / 2.f - 2.f}, true);
 }
 
 // ------------------------------------------------------------- Page helpers

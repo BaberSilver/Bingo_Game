@@ -64,10 +64,12 @@ private:
     bool               keyboardNav_ = true;
 };
 
-// Single-line text box for player names (ASCII, no tabs or newlines).
+// Single-line text box (printable ASCII only). Ctrl+V pastes from the clipboard.
 class TextInput {
 public:
     TextInput(std::string placeholder, sf::FloatRect bounds, sf::Color accent, size_t maxLength = 14);
+
+    void setText(std::string text);
 
     void setFocused(bool focused) { focused_ = focused; }
     bool focused() const { return focused_; }
@@ -87,6 +89,12 @@ private:
     size_t        maxLength_;
     bool          focused_ = false;
 };
+
+// A labelled row with "-" / "+" buttons on the right showing `value` in between.
+void drawSelectorRow(sf::RenderTarget& target, const sf::Font& font, sf::FloatRect row,
+                     const std::string& label, const std::string& value, bool focused);
+sf::FloatRect selectorMinus(sf::FloatRect row);
+sf::FloatRect selectorPlus(sf::FloatRect row);
 
 // Text panel with a translucent card look, used behind page content.
 void drawPanel(sf::RenderTarget& target, sf::FloatRect area, float radius = 22.f);

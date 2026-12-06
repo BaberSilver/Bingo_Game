@@ -1,20 +1,28 @@
 #pragma once
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 
 #include "../../core/ComputerPlayer.hpp"
 #include "../../core/Game.hpp"
+#include "../../net/Session.hpp"
 #include "../Confetti.hpp"
 #include "../Screen.hpp"
 #include "../Widgets.hpp"
 
 namespace bingo {
 
+// A match played against someone on another machine.
+struct OnlineLink {
+    std::shared_ptr<net::Session> session;
+    int                           seat = 0;   // which player this machine controls (0 = host, 1 = joiner)
+};
+
 // The match itself: both boards side by side, the active player picks from theirs.
 class PlayScreen : public Screen {
 public:
-    PlayScreen(AppContext& ctx, Game game);
+    PlayScreen(AppContext& ctx, Game game, std::optional<OnlineLink> online = std::nullopt);
 
     void handleEvent(const sf::Event& event) override;
     void update(float dt) override;
@@ -30,7 +38,12 @@ private:
     bool handleKey(sf::Keyboard::Key key);
     void moveCursor(int dRow, int dCol);
     void tryPick(Cell cell);
-    void applyPick(int number);
+    void applyPick(int number, bool fromRemote = false);
+    void pollOnline();
+    void leaveOnlineGame();
+    bool isRemoteTurn() const { return online_ && !game_.isOver() && game_.currentPlayer() != online_->seat; }
+    // True while it is not this player's turn to act (computer or remote player thinking, or opponent gone).
+    bool inputBlocked() const { return game_.isComputerTurn() || isRemoteTurn() || opponentLeft_; }
     void playComputerTurn();
 
     // --- flow
@@ -57,6 +70,8 @@ private:
     AppContext& ctx_;
     Game        game_;
     Mode        mode_ = Mode::Playing;
+    std::optional<OnlineLink> online_;
+    bool        opponentLeft_ = false;
 
     Cell  cursor_{0, 0};
     bool  cursorVisible_;

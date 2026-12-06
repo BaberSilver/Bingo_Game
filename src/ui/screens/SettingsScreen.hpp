@@ -21,6 +21,7 @@ private:
     struct Row {
         std::string                label;
         bool                       isSlider;
+        bool                       isAction = false;      // one wide button instead of < value >
         std::function<std::string()> valueText;
         std::function<int()>       sliderValue;           // sliders only, 0..100
         std::function<void(int)>   setSlider;             // sliders only

@@ -19,16 +19,21 @@ FetchContent_MakeAvailable(SFML)
 add_library(bingo_core STATIC
     src/core/Board.cpp
     src/core/Game.cpp
+    src/core/GameCodec.cpp
     src/core/ComputerPlayer.cpp)
 target_include_directories(bingo_core PUBLIC src)
 
 add_executable(main
     src/main.cpp
+    src/net/Protocol.cpp
+    src/net/Session.cpp
     src/storage/Paths.cpp
     src/storage/Settings.cpp
     src/storage/SaveFile.cpp
     src/storage/Records.cpp
     src/audio/Synth.cpp
+    src/audio/Tracks.cpp
+    src/audio/MusicLibrary.cpp
     src/audio/AudioManager.cpp
     src/ui/App.cpp
     src/ui/Background.cpp
@@ -41,9 +46,14 @@ add_executable(main
     src/ui/screens/HistoryScreen.cpp
     src/ui/screens/HighScoreScreen.cpp
     src/ui/screens/HowToPlayScreen.cpp
-    src/ui/screens/SettingsScreen.cpp)
+    src/ui/screens/SettingsScreen.cpp
+    src/ui/screens/MusicLibraryScreen.cpp
+    src/ui/screens/OnlineMenuScreen.cpp
+    src/ui/screens/HostScreen.cpp
+    src/ui/screens/JoinScreen.cpp)
 
-target_link_libraries(main PRIVATE bingo_core SFML::Graphics SFML::Audio)
+find_package(Threads REQUIRED)   # background connect in src/net
+target_link_libraries(main PRIVATE bingo_core SFML::Graphics SFML::Audio SFML::Network Threads::Threads)
 
 # Last-resort asset location when running straight from the build folder.
 target_compile_definitions(main PRIVATE BINGO_SOURCE_ASSET_DIR="${CMAKE_SOURCE_DIR}/assets")

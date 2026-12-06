@@ -28,10 +28,6 @@ private:
     bool handleMouse(const sf::Event& event);
     bool handleKeyboard(const sf::Event& event);
 
-    // A labelled row with "-" / "+" buttons on the right.
-    void drawSelector(sf::RenderTarget& target, sf::FloatRect row, const std::string& label,
-                      const std::string& value, bool focused) const;
-
     AppContext& ctx_;
     TextInput   name1_;
     TextInput   name2_;
