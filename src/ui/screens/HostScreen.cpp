@@ -24,6 +24,7 @@ HostScreen::HostScreen(AppContext& ctx, std::string hostName)
 void HostScreen::startListening() {
     session_ = std::make_shared<net::Session>();
     session_->host();
+    if (session_->phase() == net::Phase::Listening) beacon_.start(hostName_, session_->port());
 }
 
 void HostScreen::cancel() { ctx_.screens.goTo<OnlineMenuScreen>(); }
@@ -77,6 +78,8 @@ void HostScreen::startMatch(const net::Message& hello) {
 void HostScreen::update(float dt) {
     time_ += dt;
     session_->update();
+    if (session_->phase() == net::Phase::Listening) beacon_.update();
+    else beacon_.stop();
 
     for (const net::Message& message : session_->takeMessages()) {
         if (message.type == net::Message::Type::Hello) {
@@ -95,7 +98,7 @@ void HostScreen::draw(sf::RenderTarget& target) {
     drawPanel(target, {{kPanelLeft, 140.f}, {kPanelWidth, 430.f}});
 
     const sf::Vector2f center{theme::kWidth / 2.f, 0.f};
-    draw::textCentered(target, ctx_.font, "Tell your friend to choose Join and type:", 18, theme::kTextDim, {center.x, 185.f});
+    draw::textCentered(target, ctx_.font, "Your friend picks Join: this game shows up there, or they type:", 18, theme::kTextDim, {center.x, 185.f});
     draw::textCentered(target, ctx_.font, address_, 46, theme::kAccent, {center.x, 238.f}, true);
     draw::textCentered(target, ctx_.font, "port " + std::to_string(session_->port()) + "  (the port is added automatically)", 16, theme::kTextDim, {center.x, 282.f});
 

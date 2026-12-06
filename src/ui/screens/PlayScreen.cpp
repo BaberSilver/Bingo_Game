@@ -23,26 +23,33 @@ constexpr float kThinkSeconds = 0.9f;   // pause so the human can follow the com
 } // namespace
 
 PlayScreen::PlayScreen(AppContext& ctx, Game game, std::optional<OnlineLink> online)
-    : ctx_(ctx), game_(std::move(game)), online_(std::move(online)), cursorVisible_(ctx.settings.keyboardAllowed()) {
+    : ctx_(ctx), game_(std::move(game)), cursorVisible_(ctx.settings.keyboardAllowed()) {
     const sf::Vector2f wide{300.f, 52.f};
     const float cx = theme::kWidth / 2.f;
 
+    if (online) online_.emplace(online->session, online->seat);
+
     hud_.add(Button("Pause", {{theme::kWidth - 150.f, 22.f}, {110.f, 42.f}}, {120, 110, 170}), [this] { mode_ = Mode::Paused; });
+    if (online_) hud_.add(Button("Chat", {{theme::kWidth - 270.f, 22.f}, {110.f, 42.f}}, {120, 110, 170}), [this] { online_->chat().open(); });
     hud_.setKeyboardNavigation(false);
 
     if (online_) {
         pause_.addColumn({{"Resume", [this] { mode_ = Mode::Playing; }},
                           {"Leave Game", [this] { leaveOnlineGame(); }}},
                          cx, 320.f, wide, 14.f, theme::kAccent);
-        end_.addColumn({{"Main Menu", [this] { leaveOnlineGame(); }}}, cx, 380.f, wide, 14.f, theme::kAccent);
+        end_.addColumn({{"Rematch", [this] { requestRematch(); }},
+                        {"Main Menu", [this] { leaveOnlineGame(); }}},
+                       cx, 360.f, wide, 14.f, theme::kAccent);
+        lost_.addColumn({{"Leave Game", [this] { leaveOnlineGame(); }}}, cx, 400.f, wide, 14.f, theme::kAccent);
     } else {
         pause_.addColumn({{"Resume", [this] { mode_ = Mode::Playing; }},
                           {"Save & Exit", [this] { saveAndExit(); }},
                           {"Give Up (no winner)", [this] { giveUp(); }}},
                          cx, 300.f, wide, 14.f, theme::kAccent);
-        end_.addColumn({{"Play Again", [this] { ctx_.screens.goTo<SetupScreen>(); }},
+        end_.addColumn({{"Rematch", [this] { requestRematch(); }},
+                        {"New Game", [this] { ctx_.screens.goTo<SetupScreen>(); }},
                         {"Main Menu", [this] { ctx_.screens.goTo<MainMenuScreen>(); }}},
-                       cx, 360.f, wide, 14.f, theme::kAccent);
+                       cx, 345.f, wide, 12.f, theme::kAccent);
     }
 
     if (game_.opponent() != Opponent::Human) computer_.emplace(game_.opponent());
@@ -74,10 +81,31 @@ sf::Color PlayScreen::playerColor(int player) const { return player == 0 ? theme
 
 // -------------------------------------------------------------------- input
 
+// Chat takes over the keyboard while the player is typing. Returns true if it used the event.
+bool PlayScreen::handleChatEvent(const sf::Event& event) {
+    if (!online_ || opponentLeft_ || mode_ == Mode::Paused || mode_ == Mode::Reconnecting) return false;
+
+    if (online_->chat().typing()) {
+        if (const auto text = online_->chat().handleEvent(event)) online_->sendChat(*text, game_);
+        return true;
+    }
+    const auto* key = event.getIf<sf::Event::KeyPressed>();
+    if (key && key->code == sf::Keyboard::Key::Tab && ctx_.settings.keyboardAllowed()) {
+        online_->chat().open();
+        return true;
+    }
+    return false;
+}
+
 void PlayScreen::handleEvent(const sf::Event& event) {
+    if (handleChatEvent(event)) return;
+
     switch (mode_) {
         case Mode::Finished:
-            end_.handleEvent(event, ctx_);
+            (opponentLeft_ ? lost_ : end_).handleEvent(event, ctx_);
+            break;
+        case Mode::Reconnecting:
+            lost_.handleEvent(event, ctx_);
             break;
         case Mode::Paused:
             if (const auto* key = event.getIf<sf::Event::KeyPressed>();
@@ -167,32 +195,68 @@ void PlayScreen::applyPick(int number, bool fromRemote) {
     ctx_.audio.play(Sfx::Pick);
     sincePick_ = 0.f;
 
-    if (online_ && !fromRemote) {
-        net::Message pick;
-        pick.type = net::Message::Type::Pick;
-        pick.number = number;
-        online_->session->send(pick);
-    }
+    if (online_ && !fromRemote) online_->sendPick(number);
     if (game_.isOver()) finishMatch();
     else if (!online_) savefile::store(game_);
 }
 
 void PlayScreen::pollOnline() {
-    net::Session& session = *online_->session;
-    session.update();
+    OnlineMatch::Incoming incoming = online_->poll(game_);
 
-    for (const net::Message& message : session.takeMessages()) {
-        if (message.type == net::Message::Type::Pick && isRemoteTurn()) applyPick(message.number, true);
-        else if (message.type == net::Message::Type::Leave && !game_.isOver()) opponentLeft_ = true;
+    for (int number : incoming.picks) {
+        if (isRemoteTurn()) applyPick(number, true);
     }
-    const bool dropped = session.phase() == net::Phase::Closed || session.phase() == net::Phase::Failed;
-    if (dropped && !game_.isOver()) opponentLeft_ = true;
-    if (opponentLeft_ && mode_ != Mode::Finished) mode_ = Mode::Finished;
+    if (incoming.state) {   // the host's copy after a reconnect is the truth
+        game_ = std::move(*incoming.state);
+        if (game_.isOver() && mode_ != Mode::Finished) finishMatch();
+    }
+    if (incoming.rematch) resetTo(std::move(*incoming.rematch));
+
+    if (incoming.left && !game_.isOver()) {
+        opponentLeft_ = true;
+    } else if (incoming.left && end_.button(0).enabled()) {   // match already over: no rematch possible
+        end_.button(0).setLabel("Opponent left");
+        end_.button(0).setEnabled(false);
+    }
+    if (opponentLeft_) {
+        mode_ = Mode::Finished;
+    } else if (online_->reconnecting() && !game_.isOver()) {
+        mode_ = Mode::Reconnecting;
+    } else if (mode_ == Mode::Reconnecting) {
+        mode_ = Mode::Playing;
+    }
 }
 
 void PlayScreen::leaveOnlineGame() {
-    online_->session->close();
+    online_->leave();
     ctx_.screens.goTo<MainMenuScreen>();
+}
+
+// Start a new match on this screen (rematch), keeping the same players.
+void PlayScreen::resetTo(Game fresh) {
+    game_ = std::move(fresh);
+    mode_ = Mode::Playing;
+    sincePick_ = 100.f;
+    thinkTimer_ = 0.f;
+    cursor_ = {0, 0};
+    confetti_.clear();
+    end_.button(0).setLabel("Rematch");
+    end_.button(0).setEnabled(true);
+    if (online_) online_->resetRematch();
+    else savefile::store(game_);
+}
+
+void PlayScreen::requestRematch() {
+    if (!online_) {
+        resetTo(Game::create(game_.boardSize(), game_.name(0), game_.name(1), game_.opponent()));
+        return;
+    }
+    if (auto fresh = online_->requestRematch(game_)) {
+        resetTo(std::move(*fresh));
+        return;
+    }
+    end_.button(0).setLabel("Waiting for " + draw::fitText(ctx_.font, game_.name(1 - online_->seat()), 16, 150.f) + "...");
+    end_.button(0).setEnabled(false);
 }
 
 void PlayScreen::playComputerTurn() {
@@ -235,7 +299,10 @@ void PlayScreen::update(float dt) {
     sincePick_ += dt;
     toastTimer_ = std::max(0.f, toastTimer_ - dt);
     confetti_.update(dt);
-    if (online_) pollOnline();
+    if (online_) {
+        online_->chat().update(dt);
+        pollOnline();
+    }
 
     if (mode_ == Mode::Playing && computer_ && game_.isComputerTurn()) {
         thinkTimer_ += dt;
@@ -327,7 +394,7 @@ void PlayScreen::drawBoard(sf::RenderTarget& target, int player) const {
 
     // Name plate above the board.
     const std::string lines = std::to_string(game_.board(player).completedLines()) + "/" + std::to_string(game_.boardSize()) + " lines";
-    const std::string plateName = game_.name(player) + (online_ && online_->seat == player ? " (you)" : "");
+    const std::string plateName = game_.name(player) + (online_ && online_->seat() == player ? " (you)" : "");
     draw::textLeft(target, ctx_.font, draw::fitText(ctx_.font, plateName, 24, 290.f, true), 24, color,
                    origin + sf::Vector2f(8.f, -22.f), true);
     draw::textRight(target, ctx_.font, lines, 18, theme::kTextDim, origin + sf::Vector2f(kBoardOuter - 8.f, -20.f));
@@ -366,7 +433,7 @@ void PlayScreen::drawCenterColumn(sf::RenderTarget& target) const {
 
     if (toastTimer_ > 0.f) {
         const std::uint8_t alpha = static_cast<std::uint8_t>(255 * std::min(1.f, toastTimer_ / 0.5f));
-        draw::textCentered(target, ctx_.font, toast_, 16, theme::withAlpha(theme::kDanger, alpha), {cx, 470.f}, true);
+        draw::textCentered(target, ctx_.font, toast_, 16, theme::withAlpha(theme::kDanger, alpha), {cx, 497.f}, true);
     }
 
     // Arrow pointing at the board whose turn it is.
@@ -375,12 +442,13 @@ void PlayScreen::drawCenterColumn(sf::RenderTarget& target) const {
         const float dir = left ? -1.f : 1.f;
         const float nudge = std::sin(time_ * 6.f) * 5.f * dir;
         sf::ConvexShape arrow(3);
-        arrow.setPoint(0, {cx + dir * 46.f + nudge, 540.f});
-        arrow.setPoint(1, {cx + dir * 10.f + nudge, 518.f});
-        arrow.setPoint(2, {cx + dir * 10.f + nudge, 562.f});
+        arrow.setPoint(0, {cx + dir * 40.f + nudge, 462.f});
+        arrow.setPoint(1, {cx + dir * 10.f + nudge, 446.f});
+        arrow.setPoint(2, {cx + dir * 10.f + nudge, 478.f});
         arrow.setFillColor(playerColor(game_.currentPlayer()));
         target.draw(arrow);
     }
+    if (online_) online_->chat().drawLog(target, ctx_.font, {{cx - 84.f, 515.f}, {168.f, 95.f}});
 }
 
 void PlayScreen::drawOverlay(sf::RenderTarget& target, const std::string& title, const std::string& subtitle,
@@ -403,8 +471,12 @@ void PlayScreen::draw(sf::RenderTarget& target) {
 
     if (mode_ == Mode::Playing) {
         hud_.draw(target, ctx_.font, time_);
-        if (ctx_.settings.keyboardAllowed()) {
-            draw::textCentered(target, ctx_.font, "Arrows / WASD: move    Enter: pick    Esc: pause",
+        if (online_ && online_->chat().typing()) {
+            // the chat box takes this spot
+        } else if (ctx_.settings.keyboardAllowed()) {
+            draw::textCentered(target, ctx_.font,
+                               online_ ? "Arrows / WASD: move    Enter: pick    Tab: chat    Esc: pause"
+                                       : "Arrows / WASD: move    Enter: pick    Esc: pause",
                                15, theme::kTextDim, {theme::kWidth / 2.f, 660.f});
         } else {
             draw::textCentered(target, ctx_.font, "Click a number on the highlighted board",
@@ -414,14 +486,23 @@ void PlayScreen::draw(sf::RenderTarget& target) {
     if (mode_ == Mode::Paused) {
         drawOverlay(target, "Paused", "Game #" + std::to_string(game_.id()) + " is saved after every pick", theme::kAccent, pause_);
     }
-    if (mode_ == Mode::Finished && opponentLeft_) {
-        const int other = online_->seat == 0 ? 1 : 0;
+    if (mode_ == Mode::Reconnecting) {
+        drawOverlay(target, "Connection lost",
+                    "Trying to reconnect... " + std::to_string(online_->reconnectSecondsLeft()) + " s left", theme::kAccent, lost_);
+    } else if (mode_ == Mode::Finished && opponentLeft_) {
+        const int other = 1 - online_->seat();
         drawOverlay(target, "Opponent left", draw::fitText(ctx_.font, game_.name(other), 20, 440.f) + " disconnected, so the match ended",
-                    theme::kDanger, end_);
+                    theme::kDanger, lost_);
     } else if (mode_ == Mode::Finished) {
         const int winner = *game_.winner();
-        drawOverlay(target, draw::fitText(ctx_.font, game_.name(winner), 42, 440.f, true) + " wins!",
-                    "after " + std::to_string(game_.picked().size()) + " picks", playerColor(winner), end_);
+        std::string subtitle = "after " + std::to_string(game_.picked().size()) + " picks";
+        if (online_ && online_->opponentWantsRematch()) {
+            subtitle = draw::fitText(ctx_.font, game_.name(1 - online_->seat()), 20, 300.f) + " wants a rematch";
+        }
+        drawOverlay(target, draw::fitText(ctx_.font, game_.name(winner), 42, 440.f, true) + " wins!", subtitle, playerColor(winner), end_);
+    }
+    if (online_) {
+        online_->chat().drawInput(target, ctx_.font, time_);
     }
     confetti_.draw(target);
 }

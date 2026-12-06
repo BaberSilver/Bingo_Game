@@ -2,6 +2,7 @@
 #include <memory>
 #include <string>
 
+#include "../../net/Discovery.hpp"
 #include "../../net/Session.hpp"
 #include "../Screen.hpp"
 #include "../Widgets.hpp"
@@ -26,10 +27,10 @@ private:
     AppContext& ctx_;
     std::string hostName_;
     std::shared_ptr<net::Session> session_;
+    net::Beacon beacon_;        // lets friends on the same network find this game
     std::string note_;          // last problem, shown under the status line
     std::string address_;
     Button      cancel_;
-    bool        sizeFocused_ = true;
     int         boardSize_ = 5;
     float       time_ = 0.f;
 };

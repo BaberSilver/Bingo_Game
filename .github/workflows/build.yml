@@ -7,12 +7,16 @@ on:
 
 jobs:
   build:
-    name: ${{ matrix.os }}
+    name: ${{ matrix.os }} ${{ matrix.compiler }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          # Second Linux compiler: catches code that only one compiler accepts.
+          - os: ubuntu-latest
+            compiler: clang
 
     steps:
       - uses: actions/checkout@v4
@@ -26,7 +30,7 @@ jobs:
             libflac-dev libvorbis-dev libgl1-mesa-dev libegl1-mesa-dev
 
       - name: Configure
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DBINGO_BUILD_TESTS=ON
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DBINGO_BUILD_TESTS=ON ${{ matrix.compiler == 'clang' && '-DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang' || '' }}
 
       - name: Build
         run: cmake --build build --config Release --parallel
@@ -37,7 +41,7 @@ jobs:
       - name: Upload game
         uses: actions/upload-artifact@v4
         with:
-          name: bingo-${{ runner.os }}
+          name: bingo-${{ runner.os }}-${{ matrix.compiler || 'default' }}
           path: |
             build/bin/
             build/Release/

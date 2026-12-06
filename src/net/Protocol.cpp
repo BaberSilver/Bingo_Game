@@ -9,14 +9,17 @@ sf::Packet encode(const Message& message) {
         case Message::Type::Hello:   packet << message.version << message.name; break;
         case Message::Type::Welcome: packet << message.version << message.name << message.gameData; break;
         case Message::Type::Pick:    packet << static_cast<std::int32_t>(message.number); break;
-        case Message::Type::Leave:   break;
+        case Message::Type::NewGame: packet << message.gameData; break;
+        case Message::Type::Chat:    packet << message.text; break;
+        case Message::Type::Leave:
+        case Message::Type::Rematch: break;
     }
     return packet;
 }
 
 std::optional<Message> decode(sf::Packet& packet) {
     std::uint8_t type = 0;
-    if (!(packet >> type) || type > static_cast<std::uint8_t>(Message::Type::Leave)) return std::nullopt;
+    if (!(packet >> type) || type > static_cast<std::uint8_t>(Message::Type::Chat)) return std::nullopt;
 
     Message message;
     message.type = static_cast<Message::Type>(type);
@@ -29,7 +32,10 @@ std::optional<Message> decode(sf::Packet& packet) {
             message.number = number;
             break;
         }
-        case Message::Type::Leave: break;
+        case Message::Type::NewGame: packet >> message.gameData; break;
+        case Message::Type::Chat:    packet >> message.text; break;
+        case Message::Type::Leave:
+        case Message::Type::Rematch: break;
     }
     if (!packet) return std::nullopt;
     return message;

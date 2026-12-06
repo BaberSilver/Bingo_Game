@@ -26,6 +26,7 @@ target_include_directories(bingo_core PUBLIC src)
 add_executable(main
     src/main.cpp
     src/net/Protocol.cpp
+    src/net/Discovery.cpp
     src/net/Session.cpp
     src/storage/Paths.cpp
     src/storage/Settings.cpp
@@ -38,6 +39,8 @@ add_executable(main
     src/ui/App.cpp
     src/ui/Background.cpp
     src/ui/Confetti.cpp
+    src/ui/ChatBox.cpp
+    src/ui/OnlineMatch.cpp
     src/ui/Draw.cpp
     src/ui/Widgets.cpp
     src/ui/screens/MainMenuScreen.cpp
@@ -78,8 +81,11 @@ if(BINGO_BUILD_TESTS)
         tests/test_main.cpp
         tests/BoardTests.cpp
         tests/GameTests.cpp
-        tests/ComputerPlayerTests.cpp)
-    target_link_libraries(bingo_tests PRIVATE bingo_core)
+        tests/ComputerPlayerTests.cpp
+        tests/ProtocolTests.cpp
+        src/net/Protocol.cpp)
+    target_link_libraries(bingo_tests PRIVATE bingo_core SFML::Network)
+    target_include_directories(bingo_tests PRIVATE src)
     add_test(NAME bingo_tests COMMAND bingo_tests)
 endif()
 

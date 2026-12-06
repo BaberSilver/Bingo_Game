@@ -27,6 +27,8 @@ MusicLibraryScreen::MusicLibraryScreen(AppContext& ctx)
 void MusicLibraryScreen::refresh() {
     files_ = music::filesIn(music::userFolder());
     firstRow_ = std::min(firstRow_, files_.size() > kVisibleRows ? files_.size() - kVisibleRows : 0);
+    selected_ = files_.empty() ? 0 : std::min(selected_, files_.size() - 1);
+    if (!slotAvailable(focus_)) focus(AddSlot);
 }
 
 Button& MusicLibraryScreen::buttonFor(Slot slot) {
@@ -97,9 +99,29 @@ void MusicLibraryScreen::removeTrack(size_t index) {
     refresh();
 }
 
+void MusicLibraryScreen::moveFocus(int step) {
+    int next = focus_;
+    do {
+        next = (next + step + SlotCount) % SlotCount;
+    } while (!slotAvailable(next));
+    focus(static_cast<Slot>(next));
+}
+
+// Up/Down inside the song list. Returns false at either end so focus can leave the list.
+bool MusicLibraryScreen::moveInList(int step) {
+    if (step < 0 && selected_ == 0) return false;
+    if (step > 0 && selected_ + 1 >= files_.size()) return false;
+    selected_ = static_cast<size_t>(static_cast<int>(selected_) + step);
+
+    if (selected_ < firstRow_) firstRow_ = selected_;                              // keep the highlight on screen
+    if (selected_ >= firstRow_ + kVisibleRows) firstRow_ = selected_ + 1 - kVisibleRows;
+    return true;
+}
+
 void MusicLibraryScreen::activate(Slot slot) {
     ctx_.audio.play(Sfx::Click);
     switch (slot) {
+        case ListSlot: useTrack(selected_); break;
         case InputSlot: case AddSlot: addFile(); break;
         case FolderSlot: music::openUserFolder(); break;
         case BackSlot: ctx_.screens.goTo<SettingsScreen>(); break;
@@ -130,16 +152,23 @@ void MusicLibraryScreen::handleEvent(const sf::Event& event) {
         }
     }
     if (!ctx_.settings.keyboardAllowed()) return;
-    const auto* key = event.getIf<sf::Event::KeyPressed>();
-    if (!key) return;
+    if (const auto* key = event.getIf<sf::Event::KeyPressed>()) handleKey(*key);
+}
 
-    switch (key->code) {
-        case sf::Keyboard::Key::Escape: activate(BackSlot); break;
-        case sf::Keyboard::Key::Tab:    focus(static_cast<Slot>((focus_ + (key->shift ? SlotCount - 1 : 1)) % SlotCount)); break;
-        case sf::Keyboard::Key::Down:   focus(static_cast<Slot>((focus_ + 1) % SlotCount)); break;
-        case sf::Keyboard::Key::Up:     focus(static_cast<Slot>((focus_ + SlotCount - 1) % SlotCount)); break;
-        case sf::Keyboard::Key::Enter:  activate(focus_); break;
-        default: break;
+bool MusicLibraryScreen::handleKey(const sf::Event::KeyPressed& key) {
+    using Key = sf::Keyboard::Key;
+    const bool inList = focus_ == ListSlot;
+
+    switch (key.code) {
+        case Key::Escape: activate(BackSlot); return true;
+        case Key::Tab:    moveFocus(key.shift ? -1 : 1); return true;
+        case Key::Down:   if (!(inList && moveInList(1)))  moveFocus(1);  return true;
+        case Key::Up:     if (!(inList && moveInList(-1))) moveFocus(-1); return true;
+        case Key::Enter:  activate(focus_); return true;
+        case Key::Delete:
+            if (inList) { ctx_.audio.play(Sfx::Click); removeTrack(selected_); return true; }
+            return false;
+        default: return false;
     }
 }
 
@@ -164,7 +193,9 @@ void MusicLibraryScreen::draw(sf::RenderTarget& target) {
     const size_t shown = files_.empty() ? 0 : std::min(kVisibleRows, files_.size() - firstRow_);
     for (size_t row = 0; row < shown; ++row) {
         const sf::FloatRect r = rowBounds(row);
-        target.draw(draw::roundedRect(r.position, r.size, 10.f, sf::Color(255, 255, 255, 18)));
+        const bool highlighted = focus_ == ListSlot && firstRow_ + row == selected_;
+        target.draw(draw::roundedRect(r.position, r.size, 10.f, sf::Color(255, 255, 255, highlighted ? 45 : 18),
+                                      highlighted ? theme::kAccent : sf::Color::Transparent, highlighted ? 2.f : 0.f));
         draw::textLeft(target, ctx_.font, draw::fitText(ctx_.font, files_[firstRow_ + row].stem().string(), 19, r.size.x - 240.f), 19,
                        theme::kText, r.position + sf::Vector2f(14.f, r.size.y / 2.f - 2.f), true);
 
@@ -173,6 +204,9 @@ void MusicLibraryScreen::draw(sf::RenderTarget& target) {
         draw::textCentered(target, ctx_.font, "Play", 16, theme::kCellText, use.position + use.size / 2.f - sf::Vector2f(0.f, 2.f), true);
         target.draw(draw::roundedRect(remove.position, remove.size, 8.f, theme::kDanger));
         draw::textCentered(target, ctx_.font, "Remove", 16, theme::kCellText, remove.position + remove.size / 2.f - sf::Vector2f(0.f, 2.f), true);
+    }
+    if (focus_ == ListSlot) {
+        draw::textLeft(target, ctx_.font, "Up/Down: choose    Enter: play    Delete: remove", 14, theme::kTextDim, {kPanelLeft + 34.f, 590.f});
     }
     if (files_.size() > kVisibleRows) {
         draw::textRight(target, ctx_.font, "scroll for more (" + std::to_string(files_.size()) + " songs)", 14, theme::kTextDim,

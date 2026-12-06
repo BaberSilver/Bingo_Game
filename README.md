@@ -28,16 +28,21 @@ Keyboard: arrows / WASD to move, Enter or Space to select, Esc to go back or pau
 ## Play online
 
 1. One player: **Play Online > Host a game**. The screen shows an address like `192.168.1.5` and port 53000. Choose the board size there.
-2. Other player: **Play Online > Join a game**, type (or Ctrl+V paste) that address, press Connect. Use `address:port` if the host changed the port.
+2. Other player: **Play Online > Join a game**. Games hosted on the same network are listed automatically (press **Search again** or F5 to refresh): pick one. Otherwise type or paste (Ctrl+V) the host's address and press Connect. Use `address:port` if the host changed the port.
 3. The match starts as soon as the join succeeds. Each player clicks only on their own turn.
 
-Same Wi-Fi / LAN works straight away. Over the internet the host must forward TCP port 53000 on their router (or both players join a VPN such as Tailscale / ZeroTier and use the VPN address). The first connection may trigger a firewall prompt: allow it. Only a number is sent per turn; there is no account or server.
+During an online match:
+- **Chat**: press Tab (or click Chat), type, Enter to send, Esc to cancel. Messages appear under the last-pick ball and fade away.
+- **Rematch**: after a match both players can press Rematch. When both have, the host deals a new game.
+- **Dropped connection**: the game pauses with "Connection lost" while both machines retry for up to 60 seconds, then the host's copy of the game is sent over again so nothing is lost. Choosing Leave Game, or closing the window normally, ends the match for both.
+
+Same Wi-Fi / LAN works straight away. Over the internet the host must forward TCP port 53000 on their router (or both players join a VPN such as Tailscale / ZeroTier and use the VPN address; the automatic search only works on the local network, it uses UDP port 53001). The first start may trigger a firewall prompt: allow it. Only small messages are sent (a number per turn, chat lines); there is no account or server, and nothing is encrypted.
 
 ## Music
 
 Three tracks are built in (made by the game itself, no files needed): Calm Garden, Lucky Rush and Midnight. Change them in **Settings > Music track**.
 
-**Add your own songs inside the game:** Settings > Your own music. Paste the full path of a `.ogg`, `.wav`, `.flac` or `.mp3` file and press Add. The game checks the file, copies it to its own music folder and plays it. The same screen lists your songs (Play / Remove) and has an "Open music folder" button; you can also drop files into that folder yourself. Removing a song deletes only the game's copy.
+**Add your own songs inside the game:** Settings > Your own music. Paste the full path of a `.ogg`, `.wav`, `.flac` or `.mp3` file and press Add. The game checks the file, copies it to its own music folder and plays it. The same screen lists your songs (click Play / Remove, or with the keyboard: Tab to the list, Up/Down to choose, Enter to play, Delete to remove) and has an "Open music folder" button; you can also drop files into that folder yourself. Removing a song deletes only the game's copy.
 
 ## Shipping music and sounds with the game
 
@@ -56,7 +61,7 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-They cover the board, the rules and the computer player (`tests/`). GitHub Actions (`.github/workflows/build.yml`) builds the game and runs them on Linux, Windows and macOS for every push.
+They cover the board, the rules, the computer player, the save/network game text and the network messages (`tests/`). GitHub Actions (`.github/workflows/build.yml`) builds the game and runs them on Linux (gcc and clang), Windows and macOS for every push.
 
 ## If the game does not open
 
@@ -65,7 +70,7 @@ Start it from a terminal (`./build/bin/main`) and read the message. It reports a
 ## Layout
 
 - `src/core` game rules and computer player (no I/O, unit tested)
-- `src/net` TCP connection and messages for online play
+- `src/net` TCP connection, messages and LAN discovery for online play
 - `src/storage` settings, saved game, history, high scores
 - `src/audio` sound effects, built-in tracks, your music library
 - `src/ui` window, widgets and screens

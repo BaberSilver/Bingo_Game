@@ -8,6 +8,7 @@
 #include "../../core/Game.hpp"
 #include "../../net/Session.hpp"
 #include "../Confetti.hpp"
+#include "../OnlineMatch.hpp"
 #include "../Screen.hpp"
 #include "../Widgets.hpp"
 
@@ -29,7 +30,7 @@ public:
     void draw(sf::RenderTarget& target) override;
 
 private:
-    enum class Mode { Playing, Paused, Finished };
+    enum class Mode { Playing, Paused, Finished, Reconnecting };
     using Cell = std::pair<int, int>;   // row, column
 
     // --- input
@@ -41,13 +42,16 @@ private:
     void applyPick(int number, bool fromRemote = false);
     void pollOnline();
     void leaveOnlineGame();
-    bool isRemoteTurn() const { return online_ && !game_.isOver() && game_.currentPlayer() != online_->seat; }
+    bool handleChatEvent(const sf::Event& event);
+    bool isRemoteTurn() const { return online_ && !game_.isOver() && game_.currentPlayer() != online_->seat(); }
     // True while it is not this player's turn to act (computer or remote player thinking, or opponent gone).
     bool inputBlocked() const { return game_.isComputerTurn() || isRemoteTurn() || opponentLeft_; }
     void playComputerTurn();
 
     // --- flow
     void finishMatch();
+    void resetTo(Game fresh);
+    void requestRematch();
     void saveAndExit();
     void giveUp();
     void showToast(const std::string& message);
@@ -70,7 +74,7 @@ private:
     AppContext& ctx_;
     Game        game_;
     Mode        mode_ = Mode::Playing;
-    std::optional<OnlineLink> online_;
+    std::optional<OnlineMatch> online_;
     bool        opponentLeft_ = false;
 
     Cell  cursor_{0, 0};
@@ -84,7 +88,8 @@ private:
 
     std::optional<ComputerPlayer> computer_;
 
-    ButtonGroup hud_;       // pause button, mouse only
+    ButtonGroup hud_;       // pause (and chat) buttons, mouse only
+    ButtonGroup lost_;      // shown while the connection is being restored
     ButtonGroup pause_;
     ButtonGroup end_;
     Confetti    confetti_;

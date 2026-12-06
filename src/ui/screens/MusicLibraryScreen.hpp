@@ -18,9 +18,13 @@ public:
     void draw(sf::RenderTarget& target) override;
 
 private:
-    enum Slot { InputSlot, AddSlot, FolderSlot, BackSlot, SlotCount };
+    enum Slot { InputSlot, AddSlot, ListSlot, FolderSlot, BackSlot, SlotCount };
 
+    bool slotAvailable(int slot) const { return slot != ListSlot || !files_.empty(); }
     void focus(Slot slot);
+    void moveFocus(int step);
+    bool moveInList(int step);
+    bool handleKey(const sf::Event::KeyPressed& key);
     void activate(Slot slot);
     Button& buttonFor(Slot slot);
     void addFile();
@@ -41,6 +45,7 @@ private:
 
     std::vector<std::filesystem::path> files_;
     size_t      firstRow_ = 0;
+    size_t      selected_ = 0;   // highlighted song while the list has keyboard focus
     std::string message_;
     bool        messageIsError_ = false;
     float       time_ = 0.f;

@@ -12,6 +12,7 @@ public:
     void update(float dt);
     void draw(sf::RenderTarget& target) const;
     bool active() const { return !pieces_.empty(); }
+    void clear() { pieces_.clear(); }
 
 private:
     struct Piece {
