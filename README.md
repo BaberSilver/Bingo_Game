@@ -12,7 +12,7 @@ cmake --build build
 ./build/bin/main
 ```
 
-SFML is downloaded automatically. On Linux install its dependencies first (X11, OpenGL, FreeType, FLAC, Vorbis, udev dev packages; see the SFML docs).
+SFML is downloaded automatically. On Linux install its dependencies first (X11, OpenGL, FreeType, HarfBuzz, FLAC, Vorbis, udev, MbedTLS and libssh2 dev packages; see the SFML docs).
 
 ## Controls
 
